@@ -145,6 +145,11 @@ class ModelRegistry:
     """Routes a (modality, record) pair to the right inference function."""
 
     def __init__(self):
+        try:
+            from inference.weights_sync import sync_weights_if_configured
+            sync_weights_if_configured()      # opt-in: pulls approved model files from the private R2 bucket; never raises
+        except Exception:
+            pass
         self._trained = {m: load_trained_model(m) for m in ("ecg", "wearable", "claims", "imaging")}
         self._echo = None   # built lazily on first predict_echo
         self._placeholders: dict[str, Callable[[dict], dict]] = {

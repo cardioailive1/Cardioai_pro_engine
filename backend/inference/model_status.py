@@ -57,7 +57,12 @@ def _one(key: str, weights_dir: str) -> dict[str, Any]:
 def model_status(weights_dir: str | None = None) -> dict[str, Any]:
     wd = weights_dir or WEIGHTS_DIR
     models = [_one(k, wd) for k in MODELS]
-    return {"weights_dir": wd, "models": models,
+    try:
+        from inference.weights_sync import LAST_REPORT
+        sync = {k: v for k, v in LAST_REPORT.items() if k in ("status", "reason", "detail", "approved_by", "approved_date", "manifest_sha256", "downloaded", "skipped", "errors")}
+    except Exception:
+        sync = {"status": "unknown"}
+    return {"weights_dir": wd, "models": models, "weights_sync": sync,
             "any_live": any(m["state"] == "live" for m in models),
             "note": "Anything not 'live' is the hand-set placeholder, which is not clinically validated."}
 
