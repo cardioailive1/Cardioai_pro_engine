@@ -102,3 +102,28 @@ def recalibrated_probability(v2: dict, p_raw: float) -> Optional[float]:
         return None
     p = min(max(p_raw, 1e-6), 1 - 1e-6); z = r["slope"] * math.log(p / (1 - p)) + r["intercept_at_natural_prevalence"]
     return float(1 / (1 + math.exp(-max(min(z, 30.0), -30.0))))
+
+
+def load_v2_network(weights_dir: str, network_checkpoint_path: str):
+    """-> (model, meta) built from the v2 freeze card, or None. Only when load_v2 passes every gate, so the approval has already named this exact
+    network file by sha256. Used when no approved v1 checkpoint record exists; meta is v2-only (no v1 tier cutoffs, never used for scoring alone)."""
+    v2 = load_v2(weights_dir, network_checkpoint_path)
+    if not v2:
+        return None
+    net = v2["card"].get("network") or {}
+    try:
+        n_leads, length, rate = int(net["n_leads"]), int(net["length"]), float(net["rate_hz"])
+        platt = {"a": float(net["platt_a"]), "b": float(net["platt_b"])}
+        import torch
+        from ecg_models.ecg_mace_net import ECGMACENet
+        model = ECGMACENet(n_leads=n_leads, n_context=0)
+        model.load_state_dict(torch.load(network_checkpoint_path, map_location="cpu")); model.eval()
+    except Exception:
+        return None
+    if n_leads != 12:
+        return None
+    window = v2["card"].get("training_window")
+    meta = {"n_leads": n_leads, "n_context": 0, "sample_rate_hz": rate, "length": length, "platt": platt, "created": v2["created"],
+            "trained_on": f"Mayo Platform ECG, training window {window}" if window else "Mayo Platform ECG (see frozen_ecg_v2.json)",
+            "approved_by": v2["approval"]["approved_by"], "tier_cutoffs": None, "v2_only": True}
+    return model, meta

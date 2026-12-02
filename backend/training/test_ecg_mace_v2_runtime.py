@@ -86,3 +86,33 @@ def test_recalibration_is_monotone_and_only_with_matching_stacker(wdir):
 def test_calibrated_logit_matches_training_formula():
     a, b, l = 0.8, -0.3, 1.7
     p = 1 / (1 + np.exp(-(a * l + b))); assert abs(calibrated_logit(l, {"a": a, "b": b}) - np.log(p / (1 - p))) < 1e-9
+
+
+def _v2_only_dir(wdir):
+    """Delete the v1 record (as in the real Workspace) and give the card the network fields the real freeze card has."""
+    (wdir / "ecg_mace_v1.json").unlink()
+    v = wdir / "ecg_mace_v2"; card = json.loads((v / "frozen_ecg_v2.json").read_text())
+    card["network"].update(n_leads=12, length=500, rate_hz=50, platt_a=0.9, platt_b=-1.5); card["training_window"] = "2020-01-01 to 2023-09-30"
+    (v / "frozen_ecg_v2.json").write_text(json.dumps(card)); return wdir
+
+
+def test_v2_runs_without_a_v1_record_when_the_v2_approval_names_the_network(wdir):
+    out = _run(_v2_only_dir(wdir))(_rec(np.random.RandomState(1)))
+    assert out["model_version"] == "ecg-mace-v2-2026-11-16" and out["approved_by"].startswith("Dr. Tamanna Nahar") and "2020-01-01" in out["trained_on"]
+
+
+def test_v2_only_never_scores_with_the_bare_network(wdir):
+    d = _v2_only_dir(wdir); rec = _rec(np.random.RandomState(1)); rec["age"] = None
+    assert _run(d)(rec) is None
+
+
+def test_v2_only_still_refuses_if_the_network_file_changed(wdir):
+    d = _v2_only_dir(wdir); (d / "ecg_mace_v1.pt").write_bytes((d / "ecg_mace_v1.pt").read_bytes() + b"x")
+    from inference.ecg_mace_runtime import build_runtime
+    assert build_runtime(str(d)) is None
+
+
+def test_status_reports_v2_live_without_a_v1_record(wdir):
+    from inference.model_status import model_status
+    m = {x["key"]: x for x in model_status(str(_v2_only_dir(wdir)))["models"]}["ecg_12lead"]
+    assert m["state"] == "live" and "ECG v2" in m["detail"]

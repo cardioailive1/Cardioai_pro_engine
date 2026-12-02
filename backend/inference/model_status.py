@@ -37,6 +37,19 @@ def _one(key: str, weights_dir: str) -> dict[str, Any]:
     ck = Path(weights_dir) / fname
     side = ck.with_suffix(".json")
     out: dict[str, Any] = {"key": key, "label": label, "surface": surface, "checkpoint": fname}
+    if key == "ecg_12lead" and ck.exists() and not side.exists():
+        try:
+            from ecg_models.ecg_v2_stacker import load_v2
+            v2 = load_v2(weights_dir, str(ck))
+        except Exception:
+            v2 = None
+        if v2:
+            missing = _have(pkgs + ("sklearn", "joblib"))
+            appr = v2["approval"]
+            out.update(trained_on="see frozen_ecg_v2.json", created=v2["created"], approved_by=appr.get("approved_by"), cutoffs_set=True, metrics=None)
+            if missing:
+                return {**out, "state": "runtime_missing", "detail": f"ECG v2 is approved, but this service does not have {', '.join(missing)} installed, so the placeholder is still scoring."}
+            return {**out, "state": "live", "detail": f"ECG v2 (network + history stacker) is scoring, loaded from its own approval ({appr.get('approved_by')}). Records missing v2 inputs get the placeholder."}
     if not (ck.exists() and side.exists()):
         who = "Nothing is scoring; echo shows 'awaiting trained model'." if key == "echo_lvef" else "The hand-set placeholder is scoring; it is not a trained model."
         return {**out, "state": "placeholder", "detail": f"No trained checkpoint in the weights folder. {who}"}
