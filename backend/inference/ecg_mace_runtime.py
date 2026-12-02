@@ -17,7 +17,7 @@ import numpy as np
 import torch
 
 from ecg_models.checkpoint import load_checkpoint
-from ecg_models.ecg_v2_stacker import calibrated_logit, load_v2, missing_inputs, predict_v2, recalibrated_probability
+from ecg_models.ecg_v2_stacker import calibrated_logit, load_v2, load_v2_network, missing_inputs, predict_v2, recalibrated_probability
 from ecg_models.explain import explain
 from ecg_models.stage2_checkpoint import FILE_NAME as STAGE2_FILE, file_sha256, load_stage2, predict_stage2, valid_echo
 from inference.ecg_leads import to_lead_array
@@ -47,11 +47,18 @@ def build_runtime(weights_dir: Optional[str] = None) -> Optional[Callable[[dict[
     weights_dir = weights_dir or WEIGHTS_DIR
     loaded = {n: load_checkpoint(os.path.join(weights_dir, f)) for n, f in CHECKPOINTS.items()}
     loaded = {n: v for n, v in loaded.items() if v}
+    # ECG v2 with no approved v1 checkpoint record: the v2 approval already names this exact network file (sha256), so build the network from the
+    # v2 freeze card instead. v2-only: when v2 cannot score a record (missing inputs) the caller gets the placeholder, never an unreviewed v1 score.
+    v2_only = False
+    if 12 not in loaded:
+        v2_net = load_v2_network(weights_dir, os.path.join(weights_dir, CHECKPOINTS[12]))
+        if v2_net:
+            loaded[12] = v2_net; v2_only = True
     if not loaded:
         return None
     # Optional second stage (ECG score + earlier echo LVEF). Used only if approved AND fitted on THIS 12-lead checkpoint.
     stage2 = load_stage2(os.path.join(weights_dir, STAGE2_FILE))
-    if stage2 and (12 not in loaded or stage2.get("ecg_checkpoint_sha256") != file_sha256(os.path.join(weights_dir, CHECKPOINTS[12]))):
+    if stage2 and (v2_only or 12 not in loaded or stage2.get("ecg_checkpoint_sha256") != file_sha256(os.path.join(weights_dir, CHECKPOINTS[12]))):
         stage2 = None
 
     # Optional v2: the same 12-lead network plus the history stacker. Used only when fully approved and every checksum matches (ecg_models/ecg_v2_stacker.py).
@@ -89,6 +96,8 @@ def build_runtime(weights_dir: Optional[str] = None) -> Optional[Callable[[dict[
                         "approved_by": v2["approval"]["approved_by"], "trained_on": meta["trained_on"],
                         "second_stage": "not applied: the ECG + echo second stage was fitted on the v1 score",
                         "note": "ECG v2 (network + history stacker); approved per approval_v2.json; see the locked-set report."}
+            if v2_only:
+                return None                                  # no approved v1 record: do not score with the bare network; caller uses the placeholder
             extra = {"v2_not_used": "v2 needs these inputs and did not get them: " + ", ".join(miss) + "; scored with the v1 network"}
         if stage2 and wave.shape[0] == 12:
             echo = record.get("echo_lvef") or {}
