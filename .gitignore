@@ -1,2 +1,10 @@
 __pycache__/
 *.pyc
+
+# Trained model files never go through git (they come from the Mayo Workspace via the private model bucket)
+backend/weights/
+*.joblib
+*.pt
+*.pth
+*.ckpt
+export_bundle/

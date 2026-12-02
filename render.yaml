@@ -24,6 +24,19 @@ services:
       # checkpoint files in CARDIOAI_WEIGHTS_DIR (default weights/), and check GET /api/models/status says "live".
       - key: WITH_MODEL_RUNTIME
         value: "0"
+      # Approved model files are pulled at startup from a PRIVATE R2 bucket of their own (not the Data Room bucket), see backend/inference/weights_sync.py
+      # and the RUNBOOK. Opt-in: nothing is downloaded unless MODEL_R2_BUCKET_NAME is set. Use a read-only API token limited to that bucket.
+      # MODEL_MANIFEST_SHA256 is the sha256 of MANIFEST.json, typed in here by a person (out of band), so changing the bucket alone cannot swap the files.
+      - key: MODEL_R2_BUCKET_NAME
+        sync: false
+      - key: MODEL_R2_ENDPOINT_URL
+        sync: false
+      - key: MODEL_R2_ACCESS_KEY_ID
+        sync: false
+      - key: MODEL_R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: MODEL_MANIFEST_SHA256
+        sync: false
       - key: PYTHON_VERSION
         value: 3.11.9
       # Real Postgres connection string, auto-injected by Render from

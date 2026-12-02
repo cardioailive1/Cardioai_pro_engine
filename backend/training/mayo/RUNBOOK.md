@@ -278,3 +278,14 @@ The claims model (claims_risk_candidate_v1, trained on Mayo OMOP 2022-2023) is l
 - The tier numbers in the module are copied from the locked-set reports. Update them only from a new locked-set result (for example the ECG v3 clean test, if it passes).
 - Switch off with `CARDIOAI_REVIEW=0`.
 - Not wired to the dashboards yet; the API response carries `review` and the UI can show it.
+
+## Hosting the exported models: private R2 bucket, pulled at startup
+
+Model files are not in git and not in the Docker image. After Mayo clears the export (ticket) and the files are out of the Workspace:
+1. **Create a separate private R2 bucket** for models (not the Data Room bucket). Create an API token limited to that bucket with **read-only** access for the service, and a separate write token for yourself to upload.
+2. **Upload** the contents of `export_bundle/` (from Workspace cell 67) under the prefix `approved/`: `MANIFEST.json` plus every file it lists, same relative paths.
+3. **Pin the manifest.** Run `sha256sum MANIFEST.json` (cell 67 also prints it) and put the value in Render as `MODEL_MANIFEST_SHA256`. Also set `MODEL_R2_BUCKET_NAME`, `MODEL_R2_ENDPOINT_URL`, `MODEL_R2_ACCESS_KEY_ID`, `MODEL_R2_SECRET_ACCESS_KEY` (read-only token). Optional: `MODEL_R2_PREFIX` (default `approved/`).
+4. **Turn the runtime on** only after the image has been built and tested with `WITH_MODEL_RUNTIME=1`: set it to "1" on Render and redeploy.
+5. **Check** `GET /api/models/status`: `weights_sync.status` should be `ok` (with `approved_by` and the manifest checksum), and each model `live`.
+
+What the sync refuses (the service then keeps the placeholder and says why in `weights_sync`): a manifest that does not match `MODEL_MANIFEST_SHA256` (or no pin set), a manifest that does not record who at Mayo approved the export and when, any file whose size or SHA-256 differs from the manifest, and any name that is not a plain relative `.pt` / `.joblib` / `.json` path. The loaders then make their own checks (approval record names the approver, checksums match the card). To update a model: upload new files and a new `MANIFEST.json`, change `MODEL_MANIFEST_SHA256`, redeploy. Files are fetched on every start (the disk is ephemeral), so keep them small and the bucket in the same region as the service if you can.
